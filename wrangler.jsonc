@@ -8,6 +8,12 @@
     "CF_ACCOUNT_ID": "cdf1d0e3ed63cc0c00ed83f14f1110be",
     "CF_GATEWAY_ID": "master-gateway"
   },
+  "observability": {
+    "enabled": true
+  },
+  "ai": {
+    "binding": "AI"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

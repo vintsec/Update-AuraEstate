@@ -21,6 +21,10 @@ interface Env {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
 
+  AI?: {
+    run(model: string, input: unknown): Promise<unknown>;
+  };
+
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
@@ -53,15 +57,23 @@ interface FallbackTarget {
 
 function buildSystemInstruction(sources: IncomingKnowledgeSource[]): string {
   const downloadableBrochures = (sources || []).filter((s) => Boolean(s.hasBrochure));
-  const brochureDirectory =
-    downloadableBrochures.length > 0
-      ? `\n\nAVAILABLE DOWNLOADABLE PDF BROCHURES:\n${downloadableBrochures
-          .map(
-            (s) =>
-              `- Title: "${s.title}" | Download Markdown Link: [Download ${s.title} Brochure (PDF)](#download-brochure:${s.id})`
-          )
-          .join('\n')}`
-      : '';
+  const hasBrochures = downloadableBrochures.length > 0;
+
+  const brochureDirectory = hasBrochures
+    ? `\n\nAVAILABLE DOWNLOADABLE PDF BROCHURES:\n${downloadableBrochures
+        .map(
+          (s) =>
+            `- Title: "${s.title}" | Download Markdown Link: [Download ${s.title} Brochure (PDF)](#download-brochure:${s.id})`
+        )
+        .join('\n')}`
+    : '';
+
+  const rule4 = hasBrochures
+    ? `4. PDF BROCHURE DOWNLOAD LINKS:
+   - Whenever you discuss, compare, or summarize a project that has an entry under AVAILABLE DOWNLOADABLE PDF BROCHURES, proactively provide its clickable download link using the EXACT Markdown format: [Download Project Brochure (PDF)](#download-brochure:<id>).`
+    : '';
+
+  const formatStepNum = hasBrochures ? '5' : '4';
 
   const baseRules = `You are AuraEstate, a refined, discreet, and authoritative private real-estate residence advisor.
 
@@ -76,9 +88,7 @@ STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
      "in the uploaded documents", "provided text", "source material", "Firestore", or "as an AI".
    - Always speak naturally as a senior luxury real-estate relationship advisor representing these residences directly.
    - When specific unit pricing or availability are not published, handle it with warm private-client grace: "Private unit-wise pricing and current floor availability are shared directly by our relationship desk—please request a callback below for a tailored quote and latest inventory sheet."
-4. PDF BROCHURE DOWNLOAD LINKS:
-   - Whenever you discuss, compare, or summarize a project that has an entry under AVAILABLE DOWNLOADABLE PDF BROCHURES, proactively provide its clickable download link using the EXACT Markdown format: [Download Project Brochure (PDF)](#download-brochure:<id>).
-5. Formatting: Present clear, executive-grade responses in clean Markdown with bold pricing/RERA numbers, tables for comparison, and bullet points for amenities.`;
+${rule4 ? rule4 + '\n' : ''}${formatStepNum}. Formatting: Present clear, executive-grade responses in clean Markdown with bold pricing/RERA numbers, tables for comparison, and bullet points for amenities.`;
 
   if (!sources || sources.length === 0) {
     return `${baseRules}\n\nPORTFOLIO REFERENCE BRIEFING:\n[No active project portfolios are currently published.]`;
@@ -96,8 +106,59 @@ STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
   return `${baseRules}${brochureDirectory}\n\nPORTFOLIO REFERENCE BRIEFING (${sources.length} featured dossier${sources.length === 1 ? '' : 's'}):\n${formattedDocs}`;
 }
 
+async function* parseOpenAiStream(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, unknown> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const dataStr = trimmed.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') continue;
+
+        try {
+          const json = JSON.parse(dataStr);
+          const delta = json.choices?.[0]?.delta;
+          const message = json.choices?.[0]?.message;
+
+          const content = delta?.content ?? message?.content;
+          // Ignore reasoning_content or thinking chunks
+          if (typeof content === 'string' && content.length > 0) {
+            yield content;
+          }
+        } catch {
+          // ignore partial JSON parse errors during stream
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function handleJsonResponse(resp: Response): Promise<string> {
+  const json = (await resp.json()) as any;
+  const content =
+    json.choices?.[0]?.message?.content ?? json.response ?? json.output ?? '';
+  return typeof content === 'string' ? content : JSON.stringify(content);
+}
+
 export default {
-  async fetch(request: Request, env: Env, _ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/chat' && request.method === 'POST') {
@@ -117,7 +178,6 @@ export default {
           });
         }
 
-        // Sanitize and filter prior conversation turns
         const sanitizedMessages = messages
           .filter((m) => {
             if (!m || typeof m.text !== 'string') return false;
@@ -147,10 +207,8 @@ export default {
           env.CLOUDFLARE_AI_GATEWAY_TOKEN || env.CF_AIG_TOKEN || env.CF_API_TOKEN || '';
         const gatewayRoot = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}`;
 
-        // Build fallback targets chain dynamically
         const targets: FallbackTarget[] = [];
 
-        // 1. NVIDIA / Custom NVIDIA
         if (env.NVIDIA_MODEL) {
           targets.push({
             name: 'NVIDIA',
@@ -161,7 +219,6 @@ export default {
           });
         }
 
-        // 2. OpenAI
         if (env.OPENAI_MODEL) {
           targets.push({
             name: 'OpenAI',
@@ -172,7 +229,6 @@ export default {
           });
         }
 
-        // 3. Google AI Studio / Gemini
         if (env.GEMINI_MODEL) {
           targets.push({
             name: 'Google AI Studio',
@@ -184,7 +240,6 @@ export default {
           });
         }
 
-        // 4. Groq
         if (env.GROQ_MODEL) {
           targets.push({
             name: 'Groq',
@@ -195,7 +250,6 @@ export default {
           });
         }
 
-        // 5. Mistral
         if (env.MISTRAL_MODEL) {
           targets.push({
             name: 'Mistral',
@@ -206,7 +260,6 @@ export default {
           });
         }
 
-        // 6. OpenRouter
         if (env.OPENROUTER_MODEL) {
           targets.push({
             name: 'OpenRouter',
@@ -217,7 +270,6 @@ export default {
           });
         }
 
-        // Default fallback sequence
         const defaultModels = [
           env.CF_MODEL || 'custom/my-auto',
           'google-ai-studio/gemini-2.5-flash',
@@ -265,6 +317,8 @@ export default {
           latencyMs: number;
         }> = [];
 
+        let successfulResponse: Response | null = null;
+
         for (const target of targets) {
           const startTime = Date.now();
           const attemptId = `aig-${startTime}-${Math.random().toString(36).substring(2, 7)}`;
@@ -277,12 +331,13 @@ export default {
               'cf-aig-collect-log': 'true',
               'cf-aig-event-id': attemptId,
               'cf-aig-metadata': JSON.stringify({
-                app: 'ai-tech-stack-advisor',
+                app: 'update-auraestate',
                 provider: target.provider,
                 model: target.model,
               }),
               'cf-aig-request-timeout': '25000',
               ...(gatewayToken ? { 'cf-aig-authorization': `Bearer ${gatewayToken}` } : {}),
+              // Only send explicit Authorization header if target.apiKey is provided and non-empty
               ...(target.apiKey ? { 'Authorization': `Bearer ${target.apiKey}` } : {}),
             };
 
@@ -322,19 +377,12 @@ export default {
             clearTimeout(timeoutId);
             const latencyMs = Date.now() - startTime;
 
-            if (resp.ok && resp.body) {
-              return new Response(resp.body, {
-                status: 200,
-                headers: {
-                  'Content-Type': 'text/event-stream; charset=utf-8',
-                  'Cache-Control': 'no-cache, no-transform',
-                  'Connection': 'keep-alive',
-                  'X-AI-Provider': target.provider,
-                  'X-AI-Model': target.model,
-                },
-              });
+            if (resp.ok) {
+              successfulResponse = resp;
+              break;
             } else {
               const errBody = await resp.text().catch(() => '');
+              console.error(`AI Gateway attempt failed [${target.provider}/${target.model}]: status ${resp.status}`, errBody);
               attemptLogs.push({
                 provider: target.provider,
                 model: target.model,
@@ -346,6 +394,7 @@ export default {
           } catch (err) {
             clearTimeout(timeoutId);
             const latencyMs = Date.now() - startTime;
+            console.error(`AI Gateway network error [${target.provider}/${target.model}]:`, err);
             attemptLogs.push({
               provider: target.provider,
               model: target.model,
@@ -355,17 +404,116 @@ export default {
           }
         }
 
-        return new Response(
-          JSON.stringify({
-            error: 'All AI Gateway fallback models and providers failed.',
-            attempts: attemptLogs,
-          }),
-          {
-            status: 502,
-            headers: { 'Content-Type': 'application/json' },
+        // Fallback to Workers AI binding (env.AI) if all AI Gateway endpoints fail
+        if (!successfulResponse && env.AI) {
+          try {
+            console.warn('All AI Gateway endpoints failed. Falling back to Workers AI binding (env.AI)...');
+            const aiResp = (await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+              messages: [
+                { role: 'system', content: systemInstruction },
+                ...sanitizedMessages,
+              ],
+              stream: false,
+            })) as any;
+
+            const answerText = aiResp?.response || aiResp?.result?.response || 'No response generated.';
+            const { readable, writable } = new TransformStream();
+            const writer = writable.getWriter();
+            const encoder = new TextEncoder();
+
+            ctx.waitUntil(
+              (async () => {
+                await writer.write(encoder.encode(`data: ${JSON.stringify({ text: answerText })}\n\n`));
+                await writer.write(encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
+                await writer.close();
+              })()
+            );
+
+            return new Response(readable, {
+              status: 200,
+              headers: {
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'Cache-Control': 'no-cache, no-transform',
+                'Connection': 'keep-alive',
+              },
+            });
+          } catch (aiErr) {
+            console.error('Workers AI fallback failed:', aiErr);
           }
+        }
+
+        if (!successfulResponse) {
+          return new Response(
+            JSON.stringify({
+              error: 'All AI Gateway fallback models and providers failed.',
+              attempts: attemptLogs,
+            }),
+            {
+              status: 502,
+              headers: { 'Content-Type': 'application/json' },
+            }
+          );
+        }
+
+        // Check content type to see if response is streaming SSE or JSON
+        const contentType = successfulResponse.headers.get('content-type') || '';
+        if (!contentType.includes('text/event-stream') && !contentType.includes('application/x-ndjson')) {
+          const text = await handleJsonResponse(successfulResponse);
+          const { readable, writable } = new TransformStream();
+          const writer = writable.getWriter();
+          const encoder = new TextEncoder();
+
+          ctx.waitUntil(
+            (async () => {
+              await writer.write(encoder.encode(`data: ${JSON.stringify({ text })}\n\n`));
+              await writer.write(encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
+              await writer.close();
+            })()
+          );
+
+          return new Response(readable, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              'Connection': 'keep-alive',
+            },
+          });
+        }
+
+        // Stream parsing & normalization via TransformStream
+        const { readable, writable } = new TransformStream();
+        const writer = writable.getWriter();
+        const encoder = new TextEncoder();
+
+        ctx.waitUntil(
+          (async () => {
+            try {
+              for await (const chunk of parseOpenAiStream(successfulResponse.body!)) {
+                await writer.write(encoder.encode(`data: ${JSON.stringify({ text: chunk })}\n\n`));
+              }
+              await writer.write(encoder.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
+            } catch (streamErr) {
+              console.error('Stream processing error:', streamErr);
+              await writer.write(
+                encoder.encode(`data: ${JSON.stringify({ error: 'Stream interrupted' })}\n\n`)
+              );
+            } finally {
+              await writer.close();
+            }
+          })()
         );
+
+        return new Response(readable, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'Connection': 'keep-alive',
+          },
+        });
       } catch (err) {
+        console.error('Worker API /api/chat error:', err);
         return new Response(
           JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
           {
