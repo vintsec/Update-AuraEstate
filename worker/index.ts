@@ -1,9 +1,26 @@
 interface Env {
-  CF_ACCOUNT_ID: string;
-  CF_GATEWAY_ID: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_GATEWAY_ID?: string;
+  CLOUDFLARE_AI_GATEWAY_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_GATEWAY_ID?: string;
   CF_AIG_TOKEN?: string;
   CF_API_TOKEN?: string;
   CF_MODEL?: string;
+
+  NVIDIA_API_KEY?: string;
+  NVIDIA_MODEL?: string;
+  OPENAI_API_KEY?: string;
+  OPENAI_MODEL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  GROQ_API_KEY?: string;
+  GROQ_MODEL?: string;
+  MISTRAL_API_KEY?: string;
+  MISTRAL_MODEL?: string;
+  OPENROUTER_API_KEY?: string;
+  OPENROUTER_MODEL?: string;
+
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
@@ -12,6 +29,7 @@ interface Env {
 interface IncomingMessage {
   role: 'user' | 'model';
   text: string;
+  isError?: boolean;
 }
 
 interface IncomingKnowledgeSource {
@@ -22,6 +40,15 @@ interface IncomingKnowledgeSource {
   pageCount?: number;
   fileName?: string;
   hasBrochure?: boolean;
+}
+
+interface FallbackTarget {
+  name: string;
+  provider: string;
+  model: string;
+  url: string;
+  apiKey?: string;
+  isNativeGemini?: boolean;
 }
 
 function buildSystemInstruction(sources: IncomingKnowledgeSource[]): string {
@@ -90,20 +117,108 @@ export default {
           });
         }
 
-        const systemInstruction = buildSystemInstruction(knowledgeSources);
-        const aiMessages = [
-          { role: 'system', content: systemInstruction },
-          ...messages.map((m) => ({
+        // Sanitize and filter prior conversation turns
+        const sanitizedMessages = messages
+          .filter((m) => {
+            if (!m || typeof m.text !== 'string') return false;
+            const txt = m.text.trim();
+            if (txt.length === 0) return false;
+            if (m.isError) return false;
+            return true;
+          })
+          .map((m) => ({
             role: m.role === 'model' ? 'assistant' : 'user',
-            content: m.text,
-          })),
-        ];
+            content: m.text.trim(),
+          }));
 
-        const gatewayToken = env.CF_AIG_TOKEN || env.CF_API_TOKEN || '';
-        const accountId = env.CF_ACCOUNT_ID || 'cdf1d0e3ed63cc0c00ed83f14f1110be';
-        const gatewayId = env.CF_GATEWAY_ID || 'master-gateway';
+        if (sanitizedMessages.length === 0) {
+          return new Response(JSON.stringify({ error: 'Message content cannot be empty.' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
 
-        const fallbackModels = [
+        const systemInstruction = buildSystemInstruction(knowledgeSources);
+
+        const accountId =
+          env.CLOUDFLARE_ACCOUNT_ID || env.CF_ACCOUNT_ID || 'cdf1d0e3ed63cc0c00ed83f14f1110be';
+        const gatewayId = env.CLOUDFLARE_GATEWAY_ID || env.CF_GATEWAY_ID || 'master-gateway';
+        const gatewayToken =
+          env.CLOUDFLARE_AI_GATEWAY_TOKEN || env.CF_AIG_TOKEN || env.CF_API_TOKEN || '';
+        const gatewayRoot = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}`;
+
+        // Build fallback targets chain dynamically
+        const targets: FallbackTarget[] = [];
+
+        // 1. NVIDIA / Custom NVIDIA
+        if (env.NVIDIA_MODEL) {
+          targets.push({
+            name: 'NVIDIA',
+            provider: 'custom-nvidia',
+            model: env.NVIDIA_MODEL,
+            url: `${gatewayRoot}/custom-nvidia/v1/chat/completions`,
+            apiKey: env.NVIDIA_API_KEY,
+          });
+        }
+
+        // 2. OpenAI
+        if (env.OPENAI_MODEL) {
+          targets.push({
+            name: 'OpenAI',
+            provider: 'openai',
+            model: env.OPENAI_MODEL,
+            url: `${gatewayRoot}/openai/v1/chat/completions`,
+            apiKey: env.OPENAI_API_KEY,
+          });
+        }
+
+        // 3. Google AI Studio / Gemini
+        if (env.GEMINI_MODEL) {
+          targets.push({
+            name: 'Google AI Studio',
+            provider: 'google-ai-studio',
+            model: env.GEMINI_MODEL,
+            url: `${gatewayRoot}/google-ai-studio/v1beta/models/${env.GEMINI_MODEL}:generateContent`,
+            apiKey: env.GEMINI_API_KEY,
+            isNativeGemini: true,
+          });
+        }
+
+        // 4. Groq
+        if (env.GROQ_MODEL) {
+          targets.push({
+            name: 'Groq',
+            provider: 'groq',
+            model: env.GROQ_MODEL,
+            url: `${gatewayRoot}/groq/openai/v1/chat/completions`,
+            apiKey: env.GROQ_API_KEY,
+          });
+        }
+
+        // 5. Mistral
+        if (env.MISTRAL_MODEL) {
+          targets.push({
+            name: 'Mistral',
+            provider: 'mistral',
+            model: env.MISTRAL_MODEL,
+            url: `${gatewayRoot}/mistral/v1/chat/completions`,
+            apiKey: env.MISTRAL_API_KEY,
+          });
+        }
+
+        // 6. OpenRouter
+        if (env.OPENROUTER_MODEL) {
+          targets.push({
+            name: 'OpenRouter',
+            provider: 'openrouter',
+            model: env.OPENROUTER_MODEL,
+            url: `${gatewayRoot}/openrouter/v1/chat/completions`,
+            apiKey: env.OPENROUTER_API_KEY,
+          });
+        }
+
+        // Default fallback sequence
+        const defaultModels = [
           env.CF_MODEL || 'custom/my-auto',
           'google-ai-studio/gemini-2.5-flash',
           'groq/llama-3.3-70b-versatile',
@@ -112,56 +227,144 @@ export default {
           'openrouter/openrouter/free',
         ];
 
-        const models = Array.from(new Set(fallbackModels));
-
-        let lastResponse: Response | null = null;
-        let successfulResponse: Response | null = null;
-
-        for (const model of models) {
-          try {
-            const gatewayUrl = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/compat/chat/completions`;
-            const resp = await fetch(gatewayUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(gatewayToken ? { 'cf-aig-authorization': `Bearer ${gatewayToken}` } : {}),
-                'cf-aig-metadata': JSON.stringify({ project: 'aura-estate' }),
-              },
-              body: JSON.stringify({
-                model,
-                messages: aiMessages,
-                max_tokens: 8192,
-                stream: true,
-              }),
-            });
-
-            if (resp.ok) {
-              successfulResponse = resp;
-              break;
+        for (const dm of defaultModels) {
+          if (!targets.some((t) => t.model === dm)) {
+            const isGemini = dm.includes('gemini');
+            if (isGemini) {
+              const cleanModel = dm.replace('google-ai-studio/', '');
+              targets.push({
+                name: `Default (${dm})`,
+                provider: 'google-ai-studio',
+                model: cleanModel,
+                url: `${gatewayRoot}/google-ai-studio/v1beta/models/${cleanModel}:generateContent`,
+                isNativeGemini: true,
+              });
             } else {
-              lastResponse = resp;
+              let prov = 'compat';
+              if (dm.startsWith('groq/')) prov = 'groq';
+              else if (dm.startsWith('custom-nvidia/')) prov = 'custom-nvidia';
+              else if (dm.startsWith('mistral/')) prov = 'mistral';
+              else if (dm.startsWith('openrouter/')) prov = 'openrouter';
+              else if (dm.startsWith('openai/')) prov = 'openai';
+
+              targets.push({
+                name: `Default (${dm})`,
+                provider: prov,
+                model: dm,
+                url: `${gatewayRoot}/${prov}/v1/chat/completions`,
+              });
             }
-          } catch (netErr) {
-            console.error(`Model ${model} network error:`, netErr);
           }
         }
 
-        if (!successfulResponse) {
-          const errText = lastResponse ? await lastResponse.text().catch(() => '') : 'All AI Gateway fallback models failed';
-          return new Response(JSON.stringify({ error: `AI Gateway error: ${errText || 'Unavailable'}` }), {
-            status: 502,
-            headers: { 'Content-Type': 'application/json' },
-          });
+        const attemptLogs: Array<{
+          provider: string;
+          model: string;
+          status?: number;
+          error?: string;
+          latencyMs: number;
+        }> = [];
+
+        for (const target of targets) {
+          const startTime = Date.now();
+          const attemptId = `aig-${startTime}-${Math.random().toString(36).substring(2, 7)}`;
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 25000);
+
+          try {
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json',
+              'cf-aig-collect-log': 'true',
+              'cf-aig-event-id': attemptId,
+              'cf-aig-metadata': JSON.stringify({
+                app: 'ai-tech-stack-advisor',
+                provider: target.provider,
+                model: target.model,
+              }),
+              'cf-aig-request-timeout': '25000',
+              ...(gatewayToken ? { 'cf-aig-authorization': `Bearer ${gatewayToken}` } : {}),
+              ...(target.apiKey ? { 'Authorization': `Bearer ${target.apiKey}` } : {}),
+            };
+
+            let bodyPayload: unknown;
+            if (target.isNativeGemini) {
+              bodyPayload = {
+                contents: sanitizedMessages.map((m) => ({
+                  role: m.role === 'assistant' ? 'model' : 'user',
+                  parts: [{ text: m.content }],
+                })),
+                systemInstruction: {
+                  parts: [{ text: systemInstruction }],
+                },
+                generationConfig: {
+                  maxOutputTokens: 8192,
+                },
+              };
+            } else {
+              bodyPayload = {
+                model: target.model,
+                messages: [
+                  { role: 'system', content: systemInstruction },
+                  ...sanitizedMessages,
+                ],
+                max_tokens: 8192,
+                stream: true,
+              };
+            }
+
+            const resp = await fetch(target.url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(bodyPayload),
+              signal: controller.signal,
+            });
+
+            clearTimeout(timeoutId);
+            const latencyMs = Date.now() - startTime;
+
+            if (resp.ok && resp.body) {
+              return new Response(resp.body, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'text/event-stream; charset=utf-8',
+                  'Cache-Control': 'no-cache, no-transform',
+                  'Connection': 'keep-alive',
+                  'X-AI-Provider': target.provider,
+                  'X-AI-Model': target.model,
+                },
+              });
+            } else {
+              const errBody = await resp.text().catch(() => '');
+              attemptLogs.push({
+                provider: target.provider,
+                model: target.model,
+                status: resp.status,
+                error: errBody.slice(0, 300),
+                latencyMs,
+              });
+            }
+          } catch (err) {
+            clearTimeout(timeoutId);
+            const latencyMs = Date.now() - startTime;
+            attemptLogs.push({
+              provider: target.provider,
+              model: target.model,
+              error: err instanceof Error ? err.message : String(err),
+              latencyMs,
+            });
+          }
         }
 
-        return new Response(successfulResponse.body, {
-          status: 200,
-          headers: {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache, no-transform',
-            'Connection': 'keep-alive',
-          },
-        });
+        return new Response(
+          JSON.stringify({
+            error: 'All AI Gateway fallback models and providers failed.',
+            attempts: attemptLogs,
+          }),
+          {
+            status: 502,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
       } catch (err) {
         return new Response(
           JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
