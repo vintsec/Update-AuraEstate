@@ -261,7 +261,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
           <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-[#EFECE6] bg-[#FAF8F5]">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-[#0F172A] truncate">
-                Buyer Advisory Concierge
+                PropAssist Concierge
               </p>
               <p className="text-xs text-[#57534E] tabular-nums truncate">
                 {isLoadingSources
@@ -379,7 +379,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
                     >
                       <div className="flex items-center gap-2 mb-1.5 text-xs text-[#78716C]">
                         <span className="font-medium text-[#292524]">
-                          {isUser ? 'You' : 'AuraEstate Concierge'}
+                          {isUser ? 'You' : 'PropAssist Concierge'}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">
@@ -540,7 +540,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
               )}
             </div>
             <p className="text-[11px] text-[#78716C] mt-2">
-              Official project guidance curated by AuraEstate. Press Enter to send, Shift+Enter for a new line.
+              Official project guidance curated by PropAssist. Press Enter to send, Shift+Enter for a new line.
             </p>
           </div>
         </section>

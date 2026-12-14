@@ -56,7 +56,7 @@ interface FallbackTarget {
 }
 
 function buildSystemInstruction(sources: IncomingKnowledgeSource[]): string {
-  const baseRules = `You are AuraEstate, a refined, discreet, and authoritative private real-estate residence advisor.
+  const baseRules = `You are PropAssist, a refined, discreet, and authoritative private real-estate residence advisor.
 
 STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
 1. Answer buyer inquiries ONLY using the verified project facts, configurations, pricing, carpet areas, RERA IDs, amenities, payment schedules, timelines, and location highlights provided in the PORTFOLIO REFERENCE BRIEFING below.

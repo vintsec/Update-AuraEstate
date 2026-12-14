@@ -1,4 +1,4 @@
-# AuraEstate Firestore Security Specification
+# PropAssist Firestore Security Specification
 
 ## 1. Data Invariants
 1. **Knowledge Source Integrity**: Every `knowledge_sources/{sourceId}` document must pass strict schema validation (`title`, `type`, `content`, `charCount`, `isActive`, `authorId`, `createdAt`, `updatedAt`, plus optional `pageCount`, `fileName`, `brochureUrl`, `hasPdfBlob`, `isSample`). `authorId` and `createdAt` are immutable once created, and `updatedAt` must equal `request.time`.

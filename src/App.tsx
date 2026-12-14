@@ -82,7 +82,7 @@ export default function App() {
             onClick={() => setActiveTab('chat')}
             className="font-display text-2xl font-semibold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F172A] rounded"
           >
-            AuraEstate
+            PropAssist
           </button>
 
           <nav

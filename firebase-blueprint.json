@@ -149,7 +149,7 @@
     },
     "SalesInquiry": {
       "title": "SalesInquiry",
-      "description": "Buyer callback and site-visit request submitted through the AuraEstate concierge.",
+      "description": "Buyer callback and site-visit request submitted through the PropAssist concierge.",
       "type": "object",
       "properties": {
         "name": {

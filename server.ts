@@ -45,7 +45,7 @@ function buildSystemInstruction(sources: IncomingKnowledgeSource[]): string {
           .join('\n')}`
       : '';
 
-  const baseRules = `You are AuraEstate, a refined, discreet, and authoritative private real-estate residence advisor.
+  const baseRules = `You are PropAssist, a refined, discreet, and authoritative private real-estate residence advisor.
 
 STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
 1. Answer buyer inquiries ONLY using the verified project facts, configurations, pricing, carpet areas, RERA IDs, amenities, payment schedules, timelines, and location highlights provided in the PORTFOLIO REFERENCE BRIEFING below.
@@ -74,7 +74,7 @@ STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
 
 PORTFOLIO REFERENCE BRIEFING:
 [No active project portfolios are currently published.]
-Politely let the buyer know that featured residence details are currently being updated by our advisory team, and warmly invite them to connect with the AuraEstate sales team for private assistance.`;
+Politely let the buyer know that featured residence details are currently being updated by our advisory team, and warmly invite them to connect with the PropAssist sales team for private assistance.`;
   }
 
   const formattedDocs = sources
@@ -206,7 +206,7 @@ async function streamWithRetry(
       return;
     } catch (err) {
       lastError = err;
-      console.error(`[AuraEstate /api/chat] attempt ${i + 1} (${model}) failed:`, extractReadableMessage(err));
+      console.error(`[PropAssist /api/chat] attempt ${i + 1} (${model}) failed:`, extractReadableMessage(err));
       const retryable = isTransientUnavailable(err) || isRateLimited(err);
       if (!emittedAnyChunk && retryable && i < attempts.length - 1) {
         await sleep(delayMs);
@@ -224,7 +224,7 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, service: 'AuraEstate' });
+    res.json({ ok: true, service: 'PropAssist' });
   });
 
   app.post('/api/chat', async (req: Request, res: Response) => {
@@ -307,11 +307,11 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AuraEstate server listening on http://0.0.0.0:${PORT}`);
+    console.log(`PropAssist server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start AuraEstate server:', err);
+  console.error('Failed to start PropAssist server:', err);
   process.exit(1);
 });
