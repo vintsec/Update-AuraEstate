@@ -33,10 +33,6 @@ import {
   updateSalesInquiryStatus,
 } from '../services/firestoreService';
 import type { KnowledgeSource, SalesInquiry, SalesInquiryStatus } from '../types';
-import {
-  downloadKnowledgeBrochure,
-  isDownloadableBrochure,
-} from '../utils/pdfDownload';
 import { extractTextFromPdf } from '../utils/pdfExtractor';
 
 interface BuilderAdminProps {
@@ -82,7 +78,6 @@ export const BuilderAdmin: React.FC<BuilderAdminProps> = ({
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [actionError, setActionError] = useState('');
   const [busySourceId, setBusySourceId] = useState<string | null>(null);
-  const [downloadingSourceId, setDownloadingSourceId] = useState<string | null>(null);
   const [attachingSourceId, setAttachingSourceId] = useState<string | null>(null);
   const [attachTargetId, setAttachTargetId] = useState<string | null>(null);
   const [attachProgress, setAttachProgress] = useState('');
@@ -263,17 +258,7 @@ export const BuilderAdmin: React.FC<BuilderAdminProps> = ({
     }
   };
 
-  const handleTestDownload = async (src: KnowledgeSource) => {
-    setActionError('');
-    setDownloadingSourceId(src.id);
-    try {
-      await downloadKnowledgeBrochure(src);
-    } catch (err) {
-      setActionError(parseReadableError(err));
-    } finally {
-      setDownloadingSourceId(null);
-    }
-  };
+
 
   const triggerAttachOriginalPdf = (sourceId: string) => {
     setActionError('');
@@ -853,22 +838,7 @@ export const BuilderAdmin: React.FC<BuilderAdminProps> = ({
                             )}
                           </button>
 
-                          {!isEditing && isDownloadableBrochure(src) && (
-                            <button
-                              type="button"
-                              disabled={downloadingSourceId === src.id}
-                              onClick={() => void handleTestDownload(src)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D6D1C7] bg-white text-xs font-medium text-[#292524] hover:bg-[#F3F0EA] transition-colors whitespace-nowrap disabled:opacity-50"
-                              aria-label={`Download ${src.title} PDF`}
-                            >
-                              {downloadingSourceId === src.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8C6D3F]" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5 text-[#8C6D3F]" />
-                              )}
-                              <span>PDF</span>
-                            </button>
-                          )}
+
 
                           {!isEditing && src.type === 'pdf' && !src.hasPdfBlob && (
                             <button

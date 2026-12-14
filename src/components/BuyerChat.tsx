@@ -17,10 +17,6 @@ import {
 } from 'lucide-react';
 import { STARTER_PROMPTS } from '../data/defaultKnowledge';
 import type { ChatMessage, KnowledgeSource } from '../types';
-import {
-  downloadKnowledgeBrochure,
-  isDownloadableBrochure,
-} from '../utils/pdfDownload';
 
 interface BuyerChatProps {
   activeSources: KnowledgeSource[];
@@ -51,35 +47,7 @@ const TITLE_STOPWORDS = new Set([
   'sheet',
 ]);
 
-function getMatchingBrochures(
-  messageText: string,
-  activeSources: KnowledgeSource[]
-): KnowledgeSource[] {
-  const downloadable = activeSources.filter(isDownloadableBrochure);
-  if (downloadable.length === 0) return [];
 
-  const lower = messageText.toLowerCase();
-  const matched = downloadable.filter((src) => {
-    if (lower.includes(`#download-brochure:${src.id.toLowerCase()}`)) {
-      return true;
-    }
-    const keywords = src.title
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 4 && !TITLE_STOPWORDS.has(w));
-    return keywords.some((kw) => lower.includes(kw));
-  });
-
-  if (matched.length > 0) {
-    return matched;
-  }
-
-  if (lower.includes('brochure') || lower.includes('pdf') || lower.includes('download')) {
-    return downloadable;
-  }
-
-  return [];
-}
 
 export const BuyerChat: React.FC<BuyerChatProps> = ({
   activeSources,
@@ -93,9 +61,10 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
+  const footerBrochures: KnowledgeSource[] = [];
+  const downloadingId = null;
+  const handleDownloadBrochure = (_source?: unknown) => {};
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -111,22 +80,6 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
       setTimeout(() => setCopiedId(null), 1800);
     } catch {
       // Clipboard API unavailable
-    }
-  };
-
-  const handleDownloadBrochure = async (source: KnowledgeSource) => {
-    if (downloadingId === source.id) return;
-    setDownloadError(null);
-    setDownloadingId(source.id);
-    try {
-      await downloadKnowledgeBrochure(source);
-    } catch (err) {
-      setDownloadError(
-        err instanceof Error ? err.message : 'Unable to download the brochure PDF right now.'
-      );
-      setTimeout(() => setDownloadError(null), 4500);
-    } finally {
-      setDownloadingId(null);
     }
   };
 
@@ -185,7 +138,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
             content: s.content,
             pageCount: s.pageCount,
             fileName: s.fileName,
-            hasBrochure: isDownloadableBrochure(s),
+            hasBrochure: Boolean(s.hasPdfBlob || s.brochureUrl),
           })),
         }),
         signal: controller.signal,
@@ -333,11 +286,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
             )}
           </div>
 
-          {downloadError && (
-            <div className="px-5 py-2.5 bg-[#FEF2F2] border-b border-[#FECACA] text-xs text-[#B91C1C]">
-              {downloadError}
-            </div>
-          )}
+
 
           {/* Messages or Welcome State */}
           <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6">
@@ -423,11 +372,6 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
               <div className="space-y-6">
                 {messages.map((msg) => {
                   const isUser = msg.role === 'user';
-                  const footerBrochures =
-                    !isUser && !msg.isStreaming && !msg.isError
-                      ? getMatchingBrochures(msg.text, activeSources)
-                      : [];
-
                   return (
                     <div
                       key={msg.id}
@@ -470,55 +414,16 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
                               <ReactMarkdown
                                 remarkPlugins={[remarkGfm]}
                                 components={{
-                                  a: ({ href, children }) => {
-                                    if (href && href.startsWith('#download-brochure:')) {
-                                      const targetId = href
-                                        .slice('#download-brochure:'.length)
-                                        .trim();
-                                      const matchedSource =
-                                        activeSources.find((s) => s.id === targetId) ||
-                                        activeSources.find(isDownloadableBrochure);
-
-                                      if (!matchedSource) {
-                                        return (
-                                          <span className="font-medium text-[#8C6D3F]">
-                                            {children}
-                                          </span>
-                                        );
-                                      }
-
-                                      const isDownloadingThis =
-                                        downloadingId === matchedSource.id;
-                                      return (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            void handleDownloadBrochure(matchedSource)
-                                          }
-                                          disabled={isDownloadingThis}
-                                          className="inline-flex items-center gap-1.5 my-1 px-3 py-1.5 rounded-lg border border-[#D6D1C7] bg-white text-xs font-semibold text-[#0F172A] hover:border-[#0F172A] hover:bg-[#F3F0EA] transition-colors align-middle"
-                                        >
-                                          {isDownloadingThis ? (
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8C6D3F]" />
-                                          ) : (
-                                            <Download className="w-3.5 h-3.5 text-[#8C6D3F]" />
-                                          )}
-                                          <span>{children}</span>
-                                        </button>
-                                      );
-                                    }
-
-                                    return (
-                                      <a
-                                        href={href}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-[#8C6D3F] underline underline-offset-2 hover:text-[#0F172A]"
-                                      >
-                                        {children}
-                                      </a>
-                                    );
-                                  },
+                                  a: ({ href, children }) => (
+                                    <a
+                                      href={href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[#8C6D3F] underline underline-offset-2 hover:text-[#0F172A]"
+                                    >
+                                      {children}
+                                    </a>
+                                  ),
                                 }}
                               >
                                 {msg.text}
@@ -688,9 +593,6 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
             ) : (
               <ul className="divide-y divide-[#EFECE6] mt-1">
                 {activeSources.map((src) => {
-                  const downloadable = isDownloadableBrochure(src);
-                  const isBusy = downloadingId === src.id;
-
                   return (
                     <li key={src.id} className="py-3 flex items-start gap-3">
                       <div className="p-2 rounded-lg bg-[#F3F0EA] text-[#0F172A] shrink-0 mt-0.5">
@@ -707,23 +609,6 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
                           {src.charCount.toLocaleString()} chars
                         </p>
                       </div>
-                      {downloadable && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadBrochure(src)}
-                          disabled={isBusy}
-                          title={`Download ${src.title} PDF`}
-                          aria-label={`Download ${src.title} PDF`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D6D1C7] bg-[#FAF8F5] text-xs font-medium text-[#0F172A] hover:border-[#0F172A] hover:bg-white transition-colors shrink-0 disabled:opacity-50"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8C6D3F]" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5 text-[#8C6D3F]" />
-                          )}
-                          <span>PDF</span>
-                        </button>
-                      )}
                     </li>
                   );
                 })}

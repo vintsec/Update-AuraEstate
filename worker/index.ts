@@ -56,25 +56,6 @@ interface FallbackTarget {
 }
 
 function buildSystemInstruction(sources: IncomingKnowledgeSource[]): string {
-  const downloadableBrochures = (sources || []).filter((s) => Boolean(s.hasBrochure));
-  const hasBrochures = downloadableBrochures.length > 0;
-
-  const brochureDirectory = hasBrochures
-    ? `\n\nAVAILABLE DOWNLOADABLE PDF BROCHURES:\n${downloadableBrochures
-        .map(
-          (s) =>
-            `- Title: "${s.title}" | Download Markdown Link: [Download ${s.title} Brochure (PDF)](#download-brochure:${s.id})`
-        )
-        .join('\n')}`
-    : '';
-
-  const rule4 = hasBrochures
-    ? `4. PDF BROCHURE DOWNLOAD LINKS:
-   - Whenever you discuss, compare, or summarize a project that has an entry under AVAILABLE DOWNLOADABLE PDF BROCHURES, proactively provide its clickable download link using the EXACT Markdown format: [Download Project Brochure (PDF)](#download-brochure:<id>).`
-    : '';
-
-  const formatStepNum = hasBrochures ? '5' : '4';
-
   const baseRules = `You are AuraEstate, a refined, discreet, and authoritative private real-estate residence advisor.
 
 STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
@@ -88,7 +69,10 @@ STRICT ACCURACY & HOSPITALITY RULES (NON-NEGOTIABLE):
      "in the uploaded documents", "provided text", "source material", "Firestore", or "as an AI".
    - Always speak naturally as a senior luxury real-estate relationship advisor representing these residences directly.
    - When specific unit pricing or availability are not published, handle it with warm private-client grace: "Private unit-wise pricing and current floor availability are shared directly by our relationship desk—please request a callback below for a tailored quote and latest inventory sheet."
-${rule4 ? rule4 + '\n' : ''}${formatStepNum}. Formatting: Present clear, executive-grade responses in clean Markdown with bold pricing/RERA numbers, tables for comparison, and bullet points for amenities.`;
+4. BROCHURE & PDF REQUESTS:
+   - When a buyer asks for a brochure, floor plan PDF, or official project documents, NEVER output download links or files.
+   - Instead, warmly redirect them to the customer service / private sales team: e.g., "Official project brochures and detailed RERA dossiers are shared directly by our private sales desk—simply click **Connect with Sales Team** below to request a direct dispatch or schedule a consultation."
+5. Formatting: Present clear, executive-grade responses in clean Markdown with bold pricing/RERA numbers, tables for comparison, and bullet points for amenities.`;
 
   if (!sources || sources.length === 0) {
     return `${baseRules}\n\nPORTFOLIO REFERENCE BRIEFING:\n[No active project portfolios are currently published.]`;
@@ -98,12 +82,11 @@ ${rule4 ? rule4 + '\n' : ''}${formatStepNum}. Formatting: Present clear, executi
     .map((source, index) => {
       const typeLabel = source.type === 'pdf' ? 'PDF Brochure' : 'Project Brief';
       const pagesMeta = source.pageCount ? ` (${source.pageCount} pages)` : '';
-      const brochureTag = source.hasBrochure ? ` | DOWNLOADABLE BROCHURE ID: ${source.id}` : '';
-      return `--- PROJECT ${index + 1}: ${source.title} [${typeLabel}${pagesMeta}${brochureTag}] ---\n${source.content.trim()}`;
+      return `--- PROJECT ${index + 1}: ${source.title} [${typeLabel}${pagesMeta}] ---\n${source.content.trim()}`;
     })
     .join('\n\n');
 
-  return `${baseRules}${brochureDirectory}\n\nPORTFOLIO REFERENCE BRIEFING (${sources.length} featured dossier${sources.length === 1 ? '' : 's'}):\n${formattedDocs}`;
+  return `${baseRules}\n\nPORTFOLIO REFERENCE BRIEFING (${sources.length} featured dossier${sources.length === 1 ? '' : 's'}):\n${formattedDocs}`;
 }
 
 async function* parseOpenAiStream(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, unknown> {
