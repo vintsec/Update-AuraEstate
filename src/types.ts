@@ -46,4 +46,4 @@ export interface SalesInquiry {
   updatedAt: string;
 }
 
-export type ActiveTab = 'chat' | 'admin';
+export type ActiveTab = 'chat' | 'admin' | 'how-it-works';

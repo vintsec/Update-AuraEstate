@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PhoneCall } from 'lucide-react';
 import { BuilderAdmin } from './components/BuilderAdmin';
 import { BuyerChat } from './components/BuyerChat';
+import { HowItWorks } from './components/HowItWorks';
 import { SalesContactModal } from './components/SalesContactModal';
 import {
   seedSampleKnowledgeSource,
@@ -111,9 +112,20 @@ export default function App() {
             >
               Builder Admin
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('how-it-works')}
+              className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'how-it-works'
+                  ? 'bg-white text-[#0F172A] shadow-xs'
+                  : 'text-[#57534E] hover:text-[#0F172A]'
+              }`}
+            >
+              How It Works
+            </button>
           </nav>
 
-          <div className="hidden sm:flex items-center shrink-0">
+          <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={() => setIsSalesModalOpen(true)}
@@ -142,12 +154,18 @@ export default function App() {
             onOpenAdmin={() => setActiveTab('admin')}
             onOpenSalesModal={() => setIsSalesModalOpen(true)}
           />
-        ) : (
+        ) : activeTab === 'admin' ? (
           <BuilderAdmin
             sources={knowledgeSources}
             inquiries={inquiries}
             isLoadingSources={isLoadingSources}
             onSwitchToChat={() => setActiveTab('chat')}
+          />
+        ) : (
+          <HowItWorks
+            onSwitchToChat={() => setActiveTab('chat')}
+            onSwitchToAdmin={() => setActiveTab('admin')}
+            onOpenSalesModal={() => setIsSalesModalOpen(true)}
           />
         )}
       </main>
