@@ -88,7 +88,7 @@ export default function App() {
 
           <nav
             aria-label="Workspace views"
-            className="flex items-center gap-1 p-1 rounded-lg bg-[#EAE6DE] border border-[#DDD7CC]"
+            className="flex items-center gap-1 p-1 rounded-lg bg-[#EAE6DE] border border-[#DDD7CC] overflow-x-auto max-w-[45vw] sm:max-w-none shrink-0"
           >
             <button
               type="button"

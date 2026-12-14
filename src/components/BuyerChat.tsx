@@ -511,7 +511,7 @@ export const BuyerChat: React.FC<BuyerChatProps> = ({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask about configurations, carpet area, pricing, or download brochures..."
+                placeholder="Ask about configurations, carpet area, amenities, or pricing..."
                 className="flex-1 bg-transparent text-sm leading-relaxed text-[#1C1917] placeholder:text-[#78716C] focus:outline-none resize-none max-h-32 py-1"
                 disabled={isStreaming}
                 aria-label="Ask a question about the property"
