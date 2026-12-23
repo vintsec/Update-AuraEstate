@@ -165,11 +165,8 @@ export function subscribeActiveKnowledgeSources(
       onUpdate(items);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, KNOWLEDGE_COLLECTION);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+      console.warn('Active knowledge sources warning:', error);
+      onUpdate([]);
     }
   );
 }
@@ -189,11 +186,8 @@ export function subscribeAllKnowledgeSources(
       onUpdate(items);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, KNOWLEDGE_COLLECTION);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+      console.warn('All knowledge sources warning:', error);
+      onUpdate([]);
     }
   );
 }
@@ -501,15 +495,19 @@ export async function deleteKnowledgeSource(id: string): Promise<void> {
 }
 
 export async function seedSampleKnowledgeSource(authorId: string): Promise<void> {
-  await createKnowledgeSource({
-    id: 'sample-aurelia-residences',
-    title: 'The Aurelia Residences — Worli Project Dossier',
-    type: 'note',
-    content: SAMPLE_PROJECT_CONTENT,
-    isActive: true,
-    isSample: true,
-    authorId,
-  });
+  try {
+    await createKnowledgeSource({
+      id: 'sample-aurelia-residences',
+      title: 'The Aurelia Residences — Worli Project Dossier',
+      type: 'note',
+      content: SAMPLE_PROJECT_CONTENT,
+      isActive: true,
+      isSample: true,
+      authorId,
+    });
+  } catch (err) {
+    console.warn('Seed sample knowledge source warning:', err);
+  }
 }
 
 export async function submitSalesInquiry(input: {
@@ -554,11 +552,8 @@ export function subscribeSalesInquiries(
       onUpdate(items);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, INQUIRIES_COLLECTION);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+      console.warn('Sales inquiries warning:', error);
+      onUpdate([]);
     }
   );
 }
