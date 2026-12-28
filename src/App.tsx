@@ -77,7 +77,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F7F5F0] text-[#1C1917]">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 bg-[#F7F5F0]/95 backdrop-blur-sm border-b border-[#E2DDD5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
           <button
             type="button"
             onClick={() => setActiveTab('chat')}

@@ -1,7 +1,17 @@
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import baseConfig from '../firebase-applet-config.json';
+
+const firebaseConfig = {
+  apiKey: (import.meta as any).env?.VITE_FIREBASE_API_KEY || (baseConfig as any).apiKey,
+  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || (baseConfig as any).authDomain,
+  projectId: (import.meta as any).env?.VITE_FIREBASE_PROJECT_ID || (baseConfig as any).projectId,
+  storageBucket: (import.meta as any).env?.VITE_FIREBASE_STORAGE_BUCKET || (baseConfig as any).storageBucket,
+  messagingSenderId: (import.meta as any).env?.VITE_FIREBASE_MESSAGING_SENDER_ID || (baseConfig as any).messagingSenderId,
+  appId: (import.meta as any).env?.VITE_FIREBASE_APP_ID || (baseConfig as any).appId,
+  measurementId: (import.meta as any).env?.VITE_FIREBASE_MEASUREMENT_ID || (baseConfig as any).measurementId,
+};
 
 const app = initializeApp(firebaseConfig);
 

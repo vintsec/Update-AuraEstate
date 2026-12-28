@@ -223,6 +223,17 @@ export default {
           });
         }
 
+        if (env.GEMINI_API_KEY) {
+          targets.push({
+            name: 'Direct Google Gemini API',
+            provider: 'google-ai-studio-direct',
+            model: env.GEMINI_MODEL || 'gemini-2.5-flash',
+            url: `https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-2.5-flash'}:generateContent`,
+            apiKey: env.GEMINI_API_KEY,
+            isNativeGemini: true,
+          });
+        }
+
         if (env.GROQ_MODEL) {
           targets.push({
             name: 'Groq',
@@ -309,19 +320,24 @@ export default {
           const timeoutId = setTimeout(() => controller.abort(), 25000);
 
           try {
+            const isDirect = target.provider === 'google-ai-studio-direct';
             const headers: Record<string, string> = {
               'Content-Type': 'application/json',
-              'cf-aig-collect-log': 'true',
-              'cf-aig-event-id': attemptId,
-              'cf-aig-metadata': JSON.stringify({
-                app: 'update-auraestate',
-                provider: target.provider,
-                model: target.model,
+              ...(isDirect ? {} : {
+                'cf-aig-collect-log': 'true',
+                'cf-aig-event-id': attemptId,
+                'cf-aig-metadata': JSON.stringify({
+                  app: 'update-auraestate',
+                  provider: target.provider,
+                  model: target.model,
+                }),
+                'cf-aig-request-timeout': '25000',
               }),
-              'cf-aig-request-timeout': '25000',
-              ...(gatewayToken ? { 'cf-aig-authorization': `Bearer ${gatewayToken}` } : {}),
-              // Only send explicit Authorization header if target.apiKey is provided and non-empty
-              ...(target.apiKey ? { 'Authorization': `Bearer ${target.apiKey}` } : {}),
+              ...(gatewayToken && gatewayToken.trim().length > 0 && !isDirect
+                ? { 'cf-aig-authorization': `Bearer ${gatewayToken.trim()}` }
+                : {}),
+              ...(target.apiKey && !isDirect ? { 'Authorization': `Bearer ${target.apiKey}` } : {}),
+              ...(isDirect && target.apiKey ? { 'x-goog-api-key': target.apiKey } : {}),
             };
 
             let bodyPayload: unknown;
@@ -350,7 +366,11 @@ export default {
               };
             }
 
-            const resp = await fetch(target.url, {
+            const requestUrl = isDirect && target.apiKey
+              ? `${target.url}`
+              : target.url;
+
+            const resp = await fetch(requestUrl, {
               method: 'POST',
               headers,
               body: JSON.stringify(bodyPayload),
